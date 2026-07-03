@@ -2,58 +2,40 @@ package com.tencent.miaosha.controller;
 
 import com.tencent.miaosha.domain.MiaoshaUser;
 import com.tencent.miaosha.domain.OrderInfo;
-import com.tencent.miaosha.redis.RedisService;
 import com.tencent.miaosha.service.GoodsService;
-import com.tencent.miaosha.service.MiaoshaUserService;
 import com.tencent.miaosha.service.OrderService;
 import com.tencent.miaosha.utils.CodeMsg;
 import com.tencent.miaosha.utils.Result;
 import com.tencent.miaosha.vo.GoodsVo;
 import com.tencent.miaosha.vo.OrderDetailVo;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.web.bind.annotation.*;
 
-@Controller
+/**
+ * 订单控制器（RESTful 版）
+ */
+@RestController
 @RequestMapping("/order")
 public class OrderController {
 
+    private final OrderService orderService;
+    private final GoodsService goodsService;
 
-        @Autowired
-        MiaoshaUserService userService;
+    public OrderController(OrderService orderService, GoodsService goodsService) {
+        this.orderService = orderService;
+        this.goodsService = goodsService;
+    }
 
-        @Autowired
-        RedisService redisService;
+    @GetMapping("/detail")
+    public Result<OrderDetailVo> info(@RequestParam("orderId") long orderId, MiaoshaUser user) {
+        if (user == null) return Result.error(CodeMsg.SESSION_ERROR);
 
-        @Autowired
-        OrderService orderService;
+        OrderInfo order = orderService.getOrderById(orderId);
+        if (order == null) return Result.error(CodeMsg.ORDER_NOT_EXIST);
 
-        @Autowired
-        GoodsService goodsService;
-
-        @RequestMapping("/detail")
-        @ResponseBody
-        public Result<OrderDetailVo> info(Model model, MiaoshaUser user,
-                                          @RequestParam("orderId") long orderId) {
-            if(user == null) {
-                return Result.error(CodeMsg.SESSION_ERROR);
-            }
-            OrderInfo order = orderService.getOrderById(orderId);
-            if(order == null) {
-                return Result.error(CodeMsg.ORDER_NOT_EXIST);
-            }
-            long goodsId = order.getGoodsId();
-            GoodsVo goods = goodsService.getGoodsVoByGoodsId(goodsId);
-            OrderDetailVo vo = new OrderDetailVo();
-            vo.setOrder(order);
-            vo.setGoods(goods);
-            //System.out.println(vo.toString());
-            return Result.success(vo);
-        }
-
-
-
+        GoodsVo goods = goodsService.getGoodsVoByGoodsId(order.getGoodsId());
+        OrderDetailVo vo = new OrderDetailVo();
+        vo.setOrder(order);
+        vo.setGoods(goods);
+        return Result.success(vo);
+    }
 }

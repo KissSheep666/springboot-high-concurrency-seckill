@@ -2,32 +2,22 @@ package com.tencent.miaosha.service;
 
 import com.tencent.miaosha.dao.UserDao;
 import com.tencent.miaosha.domain.User;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
 public class UserService {
 
-    @Autowired(required = false)
-    UserDao userDao;
+    private final UserDao userDao;
 
-    public User getById(int id){
-        return userDao.getById(id);
+    public UserService(UserDao userDao) {
+        this.userDao = userDao;
     }
 
-   // @Transactional
-    public boolean tx() {
-        User u1 = new User();
-        u1.setId(5);
-        u1.setName("alihbquan");
-        userDao.insert(u1);
+    public User getById(int id) { return userDao.getById(id); }
 
-        /*User u2 = new User();
-        u2.setId(2);
-        u2.setName("quanhangbo");
-        userDao.insert(u2);*/
+    public boolean tx() {
+        User u = new User(); u.setId(5); u.setName("test");
+        userDao.insert(u);
         return true;
     }
-
-
 }

@@ -7,79 +7,30 @@ import com.tencent.miaosha.redis.UserKey;
 import com.tencent.miaosha.service.UserService;
 import com.tencent.miaosha.utils.CodeMsg;
 import com.tencent.miaosha.utils.Result;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
 
-@Controller
+/**
+ * 健康检查 + 组件连通性测试（RESTful 版）
+ */
+@RestController
 public class Hello {
 
+    private final UserService userService;
+    private final RedisService redisService;
+    private final MQSender mqSender;
 
-    @Autowired
-    UserService userService;
-
-    @Autowired
-    RedisService redisService;
-
-    @Autowired
-    MQSender mqSender;
-
-    @RequestMapping("/hello")
-    @ResponseBody
-    public Result<String> hello() {
-        return Result.success("hello");
+    public Hello(UserService userService, RedisService redisService, MQSender mqSender) {
+        this.userService = userService;
+        this.redisService = redisService;
+        this.mqSender = mqSender;
     }
 
-    @RequestMapping("/helloError")
-    @ResponseBody
-    public Result<String> error() {
-        return Result.error(CodeMsg.SERVER_ERROR);
-    }
-
-    @RequestMapping("/thymeleaf")
-    public String thymeleaf(Model model) {
-        model.addAttribute("name","lingyuhuang");
-        return "hello";
-    }
-
-    @RequestMapping("/db/get")
-    @ResponseBody
-    public Result<User> getDbData() {
-        User user = userService.getById(1);
-        return Result.success(user);
-    }
-
-    @RequestMapping("/db/tx")
-    @ResponseBody
-    public Result<Boolean> getDbTx() {
-        userService.tx();
-        return Result.success(true);
-    }
-
-    @RequestMapping("/redis/get")
-    @ResponseBody
-    public Result<User> getRedisKey() {
-        User user = redisService.getKey(UserKey.getById,"" + 1,User.class);
-        return Result.success(user);
-    }
-
-    @RequestMapping("/redis/set")
-    @ResponseBody
-    public Result<Boolean> setRedisKey() {
-        User user = new User();
-        user.setId(19);
-        user.setName("jerry");
-        boolean bool = redisService.setKey(UserKey.getById,"" + 1, user);
-        return Result.success(bool);
-    }
-
-    @RequestMapping("/mq")
-    @ResponseBody
-    public Result<Boolean> mq(){
-        mqSender.send("hello,world");
-        return Result.success(true);
-    }
-
+    @GetMapping("/hello")           public Result<String> hello()    { return Result.success("hello"); }
+    @GetMapping("/helloError")      public Result<String> e()        { return Result.error(CodeMsg.SERVER_ERROR); }
+    @GetMapping("/db/get")          public Result<User> dbGet()      { return Result.success(userService.getById(1)); }
+    @GetMapping("/db/tx")           public Result<Boolean> dbTx()    { userService.tx(); return Result.success(true); }
+    @GetMapping("/redis/get")       public Result<User> redisGet()   { return Result.success(redisService.getKey(UserKey.getById, "1", User.class)); }
+    @GetMapping("/redis/set")       public Result<Boolean> redisSet(){ User u=new User();u.setId(19);u.setName("jerry"); redisService.setKey(UserKey.getById,"1",u); return Result.success(true); }
+    @GetMapping("/mq")              public Result<Boolean> mq()      { mqSender.send("hello,world"); return Result.success(true); }
 }

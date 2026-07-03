@@ -8,10 +8,8 @@ import com.tencent.miaosha.redis.RedisService;
 import com.tencent.miaosha.utils.MD5Utils;
 import com.tencent.miaosha.utils.UUIDUtil;
 import com.tencent.miaosha.vo.GoodsVo;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
 import javax.script.ScriptEngine;
 import javax.script.ScriptEngineManager;
 import java.awt.*;
@@ -21,144 +19,70 @@ import java.util.Random;
 @Service
 public class MiaoshaService {
 
+    private final GoodsService goodsService;
+    private final OrderService orderService;
+    private final RedisService redisService;
 
-    @Autowired
-    GoodsService goodsService;
-
-    @Autowired
-    OrderService orderService;
-
-    @Autowired
-    RedisService redisService;
+    public MiaoshaService(GoodsService goodsService, OrderService orderService, RedisService redisService) {
+        this.goodsService = goodsService;
+        this.orderService = orderService;
+        this.redisService = redisService;
+    }
 
     @Transactional
-    public OrderInfo miaosha(MiaoshaUser miaoshaUser, GoodsVo goods) {
-
+    public OrderInfo miaosha(MiaoshaUser user, GoodsVo goods) {
         goodsService.reduceStock(goods);
-        return orderService.createOrder(miaoshaUser, goods);
-
-
-
-
+        return orderService.createOrder(user, goods);
     }
 
-    /**
-     *返回结果：
-     * orderId：成功
-     * -1：秒杀失败
-     * 0：进行中
-     */
-    public long getMiaoshaResult(Long id, long goodsId) {
-        MiaoshaOrder order = orderService.getMiaoshaUserIdGoodsId(id, goodsId);
-        if(order != null){
-            //秒杀成功
-            return order.getOrderId();
-        }else{
-            boolean isOver = getGoodsOver(goodsId);
-            if(isOver){
-                return -1;
-            }else{
-                return 0;
-            }
-        }
-
+    /** 轮询结果：>0=订单ID, -1=失败, 0=排队中 */
+    public long getMiaoshaResult(Long userId, long goodsId) {
+        MiaoshaOrder order = orderService.getMiaoshaUserIdGoodsId(userId, goodsId);
+        if (order != null) return order.getOrderId();
+        return redisService.exists(MiaoshaKey.isGoodsOver, "" + goodsId) ? -1 : 0;
     }
 
-    private void setGoodsOver(long goodsId) {
-        redisService.setKey(MiaoshaKey.isGoodsOver,""+goodsId,true);
-    }
-    private boolean getGoodsOver(long goodsId) {
-        return redisService.exists(MiaoshaKey.isGoodsOver,""+goodsId);
-    }
-
-    //验证数字验证码
-    public boolean checkVerifyCode(MiaoshaUser miaoshaUser, long goodsId, int verifyCode) {
-        if(miaoshaUser == null || goodsId <= 0){
-            return false;
-        }
-        Integer codeOId = redisService.getKey(MiaoshaKey.getMiaoshaVerifyCode,miaoshaUser.getId()+","+goodsId,Integer.class);
-        if(codeOId == null || codeOId - verifyCode != 0){
-            /*System.out.println(codeOId);
-            System.out.println(verifyCode);*/
-            return false;
-        }
-
-        //记得及时删除redis中的验证码,防止对下一次数据造成影响
-        redisService.delete(MiaoshaKey.getMiaoshaVerifyCode,miaoshaUser.getId()+","+goodsId);
+    public boolean checkVerifyCode(MiaoshaUser user, long goodsId, int verifyCode) {
+        if (user == null || goodsId <= 0) return false;
+        Integer codeInRedis = redisService.getKey(MiaoshaKey.getMiaoshaVerifyCode,
+                user.getId() + "," + goodsId, Integer.class);
+        if (codeInRedis == null || codeInRedis - verifyCode != 0) return false;
+        redisService.delete(MiaoshaKey.getMiaoshaVerifyCode, user.getId() + "," + goodsId);
         return true;
-
     }
 
-    public String createMiaoshaPath(MiaoshaUser miaoshaUser, long goodsId) {
-        if(miaoshaUser == null || goodsId < 0){
-            return null;
-        }
-        String str = MD5Utils.md5(UUIDUtil.uuid() + "123456");
-        redisService.setKey(MiaoshaKey.getMiaoshaPath, ""+miaoshaUser.getId()+"_"+goodsId,str);
-        return str;
+    public String createMiaoshaPath(MiaoshaUser user, long goodsId) {
+        if (user == null || goodsId < 0) return null;
+        String path = MD5Utils.md5(UUIDUtil.uuid() + "123456");
+        redisService.setKey(MiaoshaKey.getMiaoshaPath, user.getId() + "_" + goodsId, path);
+        return path;
     }
 
-    public BufferedImage createVerfiyCode(MiaoshaUser miaoshaUser, long goodsId) {
-        if(miaoshaUser == null || goodsId <=0) {
-            return null;
-        }
-        int width = 100;
-        int height = 32;
-        //create the image
+    public BufferedImage createVerfiyCode(MiaoshaUser user, long goodsId) {
+        if (user == null || goodsId <= 0) return null;
+        int width = 100, height = 32;
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         Graphics g = image.getGraphics();
-        // set the background color
-        g.setColor(new Color(0xDCDCDC));
-        g.fillRect(0, 0, width, height);
-        // draw the border
-        g.setColor(Color.black);
-        g.drawRect(0, 0, width - 1, height - 1);
-        // create a random instance to generate the codes
+        g.setColor(new Color(0xDCDCDC)); g.fillRect(0, 0, width, height);
+        g.setColor(Color.black); g.drawRect(0, 0, width - 1, height - 1);
         Random rdm = new Random();
-        // make some confusion
-        for (int i = 0; i < 50; i++) {
-            int x = rdm.nextInt(width);
-            int y = rdm.nextInt(height);
-            g.drawOval(x, y, 0, 0);
-        }
-        // generate a random code
+        for (int i = 0; i < 50; i++) g.drawOval(rdm.nextInt(width), rdm.nextInt(height), 0, 0);
         String verifyCode = generateVerifyCode(rdm);
-        g.setColor(new Color(0, 100, 0));
-        g.setFont(new Font("Candara", Font.BOLD, 24));
-        g.drawString(verifyCode, 8, 24);
-        g.dispose();
-        //把验证码存到redis中
-        int rnd = calc(verifyCode);
-        redisService.setKey(MiaoshaKey.getMiaoshaVerifyCode, miaoshaUser.getId()+","+goodsId, rnd);
-        //输出图片	
+        g.setColor(new Color(0, 100, 0)); g.setFont(new Font("Candara", Font.BOLD, 24));
+        g.drawString(verifyCode, 8, 24); g.dispose();
+        redisService.setKey(MiaoshaKey.getMiaoshaVerifyCode, user.getId() + "," + goodsId, calc(verifyCode));
         return image;
     }
 
-    private static int calc(String verifyCode) {
-        try{
-            ScriptEngineManager manager = new ScriptEngineManager();
-            ScriptEngine engine = manager.getEngineByName("JavaScript");
-            return (Integer)engine.eval(verifyCode);
-        }catch (Exception e){
-            e.printStackTrace();
-            return 0;
-        }
-
+    private static int calc(String expr) {
+        try { return (Integer) new ScriptEngineManager().getEngineByName("JavaScript").eval(expr); }
+        catch (Exception e) { return 0; }
     }
 
-    private char[] opt = new char[]{'+','-','*'};
-    //生成一个验证码
+    private final char[] opt = {'+', '-', '*'};
     private String generateVerifyCode(Random rdm) {
-        int num1 = rdm.nextInt(10);
-        int num2 = rdm.nextInt(10);
-        int num3 = rdm.nextInt(10);
-        int num4 = rdm.nextInt(10);
-        String str = "" + num1 + opt[rdm.nextInt(3)]+ num2 + opt[rdm.nextInt(3)]+ num3 + opt[rdm.nextInt(3)] + num4 ;
-        return str;
+        return "" + rdm.nextInt(10) + opt[rdm.nextInt(3)]
+                + rdm.nextInt(10) + opt[rdm.nextInt(3)]
+                + rdm.nextInt(10) + opt[rdm.nextInt(3)] + rdm.nextInt(10);
     }
-
-    /*public static void main(String[] args) {
-        System.out.println(calc("1+2+3+4"));
-
-    }*/
 }
